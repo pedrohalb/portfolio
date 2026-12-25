@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Material de referência e currículo (não publicar)
+PROMPT-portfolio.md
+referencias/
+referencias.zip
+*Curr*culo*.pdf
