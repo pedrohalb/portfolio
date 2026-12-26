@@ -1,4 +1,6 @@
 export interface Experience {
+  /** Identifica o item na página e o planeta dele no fundo 3D */
+  id: string;
   company: string;
   logo?: string;
   role: string;
@@ -9,10 +11,14 @@ export interface Experience {
   photos?: { src: string; alt: string; width: number; height: number }[];
 }
 
+/** Id do item na seção Jornada */
+export const journeyId = (id: string) => `jornada-${id}`;
+
 // Do mais recente para o mais antigo
 // TODO(Pedro): fotos da Awtech e da Glorium, se quiser a faixa de fotos nelas também
 export const experience: Experience[] = [
   {
+    id: "awtech",
     company: "Grupo Awtech",
     logo: "/awtech.jpeg",
     role: "Desenvolvedor Fullstack",
@@ -29,6 +35,7 @@ export const experience: Experience[] = [
     ],
   },
   {
+    id: "glorium",
     company: "Grupo Glorium",
     logo: "/images.png",
     role: "Estagiário Fullstack",
@@ -42,6 +49,7 @@ export const experience: Experience[] = [
     ],
   },
   {
+    id: "unifal",
     company: "UNIFAL-MG",
     role: "Bacharelado em Ciência da Computação",
     period: "2022 – 2026",

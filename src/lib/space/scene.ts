@@ -5,12 +5,14 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { createAsciiPass } from "./asciiPass";
 import { createBlackHolePass } from "./blackHolePass";
 import { createBodiesView } from "./bodies";
 import { APPROACH_END, cameraPose, frontRig, rigAt, zoneAt, type Rig } from "./cameraPath";
 import { BLACK_HOLE, MAX_SECONDARY_HOLES, NO_SPACE_SELECTOR } from "./config";
 import { createGrid } from "./grid";
 import { COMET, createWorld, type Vec3 } from "./physics";
+import { createPlanetView } from "./planetView";
 import { createDiskDebris, createNebula, createStars } from "./sky";
 import { createStation } from "./station";
 
@@ -19,6 +21,10 @@ gsap.registerPlugin(ScrollTrigger);
 interface Options {
   canvas: HTMLCanvasElement;
   reducedMotion: boolean;
+  /** Desenha a cena com caracteres, sem a malha e a nebulosa */
+  ascii?: boolean;
+  /** Com os links dos planetas, a Jornada vira um sistema em volta do buraco negro */
+  planetLinks?: HTMLElement | null;
 }
 
 const MAX_PIXEL_RATIO = 2;
@@ -29,6 +35,7 @@ const MOUSE_WELL_MASS = 40;
 const MIN_CAMERA_Y = 1; // acima da malha, mesmo com o parallax
 // Opacidade da cena atrás do conteúdo, para o texto ficar legível
 const DIMMED_OPACITY = 0.28;
+const ASCII_DIMMED_OPACITY = 0.17; // caracteres disputam mais com o texto
 const DIM_END = APPROACH_END * 0.35; // escurece antes de o disco chegar atrás do texto do hero
 const SIDE_BY_SIDE_WIDTH = 1024; // abaixo disso o hero cobre o buraco negro, em vez de ficar ao lado
 const MAX_REACH = 250; // cliques além disso cairiam na linha do horizonte
@@ -36,7 +43,7 @@ const MAX_REACH = 250; // cliques além disso cairiam na linha do horizonte
 const clamp = (x: number, min: number, max: number) => Math.min(Math.max(x, min), max);
 
 /** Cria a cena no canvas. Lança erro se o WebGL não estiver disponível */
-export const createSpaceScene = ({ canvas, reducedMotion }: Options) => {
+export const createSpaceScene = ({ canvas, reducedMotion, ascii = false, planetLinks = null }: Options) => {
   const touch = window.matchMedia("(pointer: coarse)").matches;
   const lowQuality = touch || navigator.hardwareConcurrency <= 4;
 
@@ -61,29 +68,42 @@ export const createSpaceScene = ({ canvas, reducedMotion }: Options) => {
   const bodies = createBodiesView(world);
   const grid = createGrid();
   const stars = createStars(lowQuality ? 5000 : 9000);
-  const nebula = createNebula();
+  const planetView = planetLinks ? createPlanetView(planetLinks, reducedMotion) : null;
+  const plainSky = ascii || planetView !== null; // sem malha nem nebulosa
+  const nebula = plainSky ? null : createNebula();
   const debris = createDiskDebris(lowQuality ? 700 : 1600);
   const station = createStation();
-  scene.add(nebula.mesh, stars.points, grid.mesh, debris.points, station.group, bodies.group);
+  if (nebula) scene.add(nebula.mesh);
+  scene.add(stars.points, grid.mesh, debris.points, station.group, bodies.group);
+  grid.mesh.visible = !plainSky;
+  if (planetView) {
+    scene.add(planetView.back);
+    station.group.visible = false;
+  }
 
   // ---------- Passes ----------
   const composer = new EffectComposer(renderer);
   const blackHole = createBlackHolePass(lowQuality);
   composer.addPass(new RenderPass(scene, camera));
   composer.addPass(blackHole.pass);
+  if (planetView) composer.addPass(planetView.createFrontPass(camera));
   // O three está fixo em 0.180: a partir do 0.181 o bloom muda de kernel e logo
   // depois de fórmula, e o mesmo strength 0.42 sai 2,4 vezes mais forte
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.42, 1, 0.2));
   composer.addPass(new OutputPass());
 
   const maxPixelRatio = Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO);
+  const asciiView = ascii ? createAsciiPass(maxPixelRatio) : null;
+  if (asciiView) composer.addPass(asciiView.pass);
   let pixelRatio = maxPixelRatio;
 
   const resize = () => {
     const { innerWidth: width, innerHeight: height } = window;
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(pixelRatio);
+    // Os caracteres ficam sempre na resolução da tela; só a cena por trás deles se adapta
+    renderer.setPixelRatio(asciiView ? maxPixelRatio : pixelRatio);
+    asciiView?.setSize(width, height);
     renderer.setSize(width, height, false);
     composer.setPixelRatio(pixelRatio);
     composer.setSize(width, height);
@@ -110,8 +130,9 @@ export const createSpaceScene = ({ canvas, reducedMotion }: Options) => {
   let engulf: Rig | null = null;
 
   const sceneOpacity = () => {
-    if (window.innerWidth < SIDE_BY_SIDE_WIDTH) return DIMMED_OPACITY;
-    return 1 - (1 - DIMMED_OPACITY) * clamp(eased.progress / DIM_END, 0, 1);
+    const dimmed = ascii ? ASCII_DIMMED_OPACITY : DIMMED_OPACITY;
+    if (window.innerWidth < SIDE_BY_SIDE_WIDTH) return dimmed;
+    return 1 - (1 - dimmed) * clamp(eased.progress / DIM_END, 0, 1);
   };
 
   const updateCamera = (time: number, dt: number) => {
@@ -137,10 +158,12 @@ export const createSpaceScene = ({ canvas, reducedMotion }: Options) => {
     );
     // Enquadra o buraco negro em telas estreitas
     const offsetX = clamp((0.85 - camera.aspect) * 14, 0, 7) * hero;
-    camera.lookAt(target.x + offsetX, target.y, target.z);
+    const look = { x: target.x + offsetX, y: target.y, z: target.z };
+    planetView?.steer(camera, look, dt);
+    camera.lookAt(look.x, look.y, look.z);
 
     grid.setHalfWidth(rig.approach);
-    canvas.style.opacity = String(engulf ? 1 : sceneOpacity());
+    canvas.style.opacity = String(engulf ? 1 : planetView ? planetView.opacity(sceneOpacity()) : sceneOpacity());
   };
 
   // ---------- Ponteiro ----------
@@ -175,7 +198,8 @@ export const createSpaceScene = ({ canvas, reducedMotion }: Options) => {
   };
 
   const onPointerDown = (event: PointerEvent) => {
-    if (engulf || event.button !== 0 || !event.isPrimary || isOverContent(event)) return;
+    // Com os planetas, o clique no espaço fica só para eles
+    if (planetView || engulf || event.button !== 0 || !event.isPrimary || isOverContent(event)) return;
     const aiming = currentZone() === 1 && event.pointerType !== "touch";
     press = { x: event.clientX, y: event.clientY, time: performance.now(), origin: pointOnGrid(event.clientX, event.clientY), aiming };
     if (aiming) document.body.style.userSelect = "none";
@@ -248,6 +272,18 @@ export const createSpaceScene = ({ canvas, reducedMotion }: Options) => {
     ((1 - mouse.y) / 2) * window.innerHeight,
   ];
 
+  // ---------- Lente que revela a cena por trás do ASCII ----------
+  const lens = { x: 0, y: 0, size: 0 };
+
+  const updateLens = (dt: number) => {
+    const [x, y] = toClient();
+    const follow = lens.size < 0.01 ? 1 : 1 - Math.pow(0.82, dt * 60);
+    lens.x += (x - lens.x) * follow;
+    lens.y += (y - lens.y) * follow;
+    lens.size += ((mouse.moved ? 1 : 0) - lens.size) * (1 - Math.pow(0.92, dt * 60));
+    asciiView?.setLens(lens.x, lens.y, lens.size);
+  };
+
   // ---------- Resolução adaptativa ----------
   const meter = { elapsed: 0, frames: 0, skip: WARM_UP_SECONDS };
 
@@ -282,17 +318,20 @@ export const createSpaceScene = ({ canvas, reducedMotion }: Options) => {
     const dt = Math.min(elapsed, 0.1);
     time += dt;
 
+    planetView?.move(time);
     updateCamera(time, dt);
     blackHole.syncCamera(camera);
+    planetView?.afterCamera(camera, eased.progress);
     world.update(dt);
     bodies.update(dt);
     updateWells(dt);
+    updateLens(dt);
     station.update(time);
     stars.uniforms.uTime.value = debris.uniforms.uTime.value = blackHole.uniforms.uTime.value = time;
     blackHole.uniforms.uGain.value = intro.gain;
 
+    adaptResolution(elapsed); // antes de desenhar: redimensionar apaga o canvas
     composer.render(dt);
-    adaptResolution(elapsed);
   };
 
   const pause = () => cancelAnimationFrame(frame);
@@ -349,6 +388,8 @@ export const createSpaceScene = ({ canvas, reducedMotion }: Options) => {
       cancelPress();
       engulf = rigAt(eased.progress);
       gsap.to(engulf, { ...frontRig(engulf), duration: 3, ease: "power2.inOut" });
+      planetView?.startEngulf();
+      if (asciiView) gsap.to(asciiView.reveal, { value: 1, duration: 2.4, ease: "power1.inOut" });
     },
 
     dispose: () => {
@@ -360,14 +401,19 @@ export const createSpaceScene = ({ canvas, reducedMotion }: Options) => {
       gsap.killTweensOf(engulf ? [intro, engulf] : intro);
       scrollTween.scrollTrigger?.kill();
       scrollTween.kill();
-      nebula.dispose();
+      if (asciiView) gsap.killTweensOf(asciiView.reveal);
+      asciiView?.dispose();
+      planetView?.dispose();
+      nebula?.dispose();
       bodies.dispose();
-      scene.traverse((object) => {
+      const disposeObject = (object: THREE.Object3D) => {
         const { geometry, material } = object as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
         geometry?.dispose();
         material?.map?.dispose();
         material?.dispose();
-      });
+      };
+      scene.traverse(disposeObject);
+      planetView?.front.traverse(disposeObject);
       composer.passes.forEach((pass) => pass.dispose?.());
       composer.dispose();
       renderer.dispose();

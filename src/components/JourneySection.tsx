@@ -1,12 +1,12 @@
 import SectionHeading from "./SectionHeading";
 import PhotoStrip from "./journey/PhotoStrip";
-import { experience, type Experience } from "@/data/experience";
+import { experience, journeyId, type Experience } from "@/data/experience";
 
 // Posição da linha: na borda no celular; depois da coluna da empresa (14rem) e do vão (40px) no resto
 const lineX = "left-0 md:left-[calc(14rem+40px)]";
 
 const JourneyItem = ({ item }: { item: Experience }) => (
-  <li className="relative pb-16 pl-8 last:pb-0 md:grid md:grid-cols-[14rem_minmax(0,1fr)] md:gap-10 md:pl-0">
+  <li id={journeyId(item.id)} className="relative scroll-mt-24 pb-16 pl-8 last:pb-0 md:grid md:grid-cols-[14rem_minmax(0,1fr)] md:gap-10 md:pl-0">
     <span aria-hidden="true" className={`absolute inset-y-0 w-0.5 bg-[#2c3b4d] ${lineX}`} />
     <span
       aria-hidden="true"
