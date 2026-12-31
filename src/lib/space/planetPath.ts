@@ -1,5 +1,4 @@
-import { BLACK_HOLE } from "./config";
-import type { Vec3 } from "./physics";
+import { BLACK_HOLE, type Vec3 } from "./config";
 
 // Caminho da câmera entre os planetas da Jornada. As poses são descritas em volta
 // do buraco negro, para a câmera contorná-lo em vez de atravessá-lo.

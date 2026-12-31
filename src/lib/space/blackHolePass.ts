@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
-import { BLACK_HOLE, MAX_SECONDARY_HOLES } from "./config";
+import { BLACK_HOLE } from "./config";
 
 // Buraco negro por raymarch: um passe de tela cheia que recebe a cena já
 // renderizada e curva a luz por pixel (geodésica nula de Schwarzschild).
@@ -17,6 +17,7 @@ const fragmentShader = /* glsl */ `
 varying vec2 vUv;
 
 uniform sampler2D tDiffuse;
+uniform sampler2D uNoise;
 uniform mat4 uProjectionInverse;
 uniform mat4 uCameraWorld;
 uniform mat4 uViewProjection;
@@ -27,13 +28,13 @@ uniform vec3 uDiskY;
 uniform vec3 uDiskN;
 uniform float uTime;
 uniform float uGain;
-uniform vec4 uSecondary[MAX_SECONDARY]; // xyz = posição, w = rs (0 = vazio)
 
 const float INFLUENCE = 15.5;
 const float DISK_IN = 2.85;
 const float DISK_OUT = 13.0;
 const float CAPTURE = 0.98;
-const float SHADOW = 2.6; // raio aparente da sombra, em rs
+const float RING_IN = 2.35;
+const float RING_OUT = 3.1;
 
 float hash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -44,8 +45,7 @@ float hash(vec2 p) {
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-             mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+  return texture2D(uNoise, (i + f + 0.5) / NOISE_SIZE).r; // o filtro bilinear faz a interpolação
 }
 
 float fbm(vec2 p) {
@@ -76,7 +76,7 @@ vec3 ramp(float x) {
 
 // Uma fase do gás, girada pelo tempo decorrido no ciclo dela
 float gas(float r, float angle, float elapsed, float seed) {
-  float a = angle - elapsed * 1.35 / pow(r, 1.5);
+  float a = angle - elapsed * 1.35 / (r * sqrt(r));
   vec2 dir = vec2(cos(a), sin(a));
   float streaks = fbm(vec2(27.0 * r / DISK_OUT, 0.0) + 2.3 * dir + seed);
   float clouds = fbm(9.0 * (r / DISK_OUT) * dir + seed);
@@ -126,40 +126,12 @@ vec3 bentScene(vec3 from, vec3 dir, float weight) {
   return mix(proceduralStars(dir), texture2D(tDiffuse, clamp(uv, 0.0, 1.0)).rgb, inside);
 }
 
-// Buracos negros nascidos de colapso: desvio analítico, sem disco
-vec3 secondaryLens(vec3 color, vec3 ray) {
-  for (int i = 0; i < MAX_SECONDARY; i++) {
-    float rs = uSecondary[i].w;
-    if (rs <= 0.0) continue;
-    vec3 toHole = uSecondary[i].xyz - uCameraPos;
-    float along = dot(toHole, ray);
-    if (along <= 0.0) continue;
-    vec3 offset = toHole - ray * along;
-    float b = length(offset) / rs;
-    if (b > 14.0) continue;
-    if (b < SHADOW) { color = vec3(0.0); continue; }
-    float fade = 1.0 - smoothstep(5.0, 14.0, b);
-    vec3 bent = normalize(ray + offset / (b * rs) * (2.0 / b) * fade);
-    color = bentScene(uCameraPos, bent, fade);
-    color += vec3(1.0, 0.6, 0.3) * 1.6 * exp(-(b - SHADOW) * 9.0);
-  }
-  return color;
-}
-
-void main() {
-  vec4 view = uProjectionInverse * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
-  vec3 ray = normalize(mat3(uCameraWorld) * (view.xyz / view.w));
-  vec3 origin = uCameraPos - uHole;
-
-  vec3 scene = secondaryLens(texture2D(tDiffuse, vUv).rgb, ray);
-
-  // Raio que não entra na esfera de influência devolve a cena sem alteração
+// Segue um raio até ele escapar ou cair no buraco negro
+vec3 trace(vec3 origin, vec3 ray, vec3 scene) {
   float along = dot(origin, ray);
   float disc = along * along - dot(origin, origin) + INFLUENCE * INFLUENCE;
-  if (disc <= 0.0 || -along + sqrt(disc) <= 0.0) {
-    gl_FragColor = vec4(scene, 1.0);
-    return;
-  }
+  // Raio que não entra na esfera de influência devolve a cena sem alteração
+  if (disc <= 0.0 || -along + sqrt(disc) <= 0.0) return scene;
 
   vec3 p = origin + ray * max(-along - sqrt(disc), 0.0);
   vec3 v = ray;
@@ -172,14 +144,16 @@ void main() {
 
   for (int i = 0; i < STEPS; i++) {
     float r = length(p);
-    if (r < CAPTURE) break;
+    if (r < CAPTURE || trans < 0.02) break;
     if (r > INFLUENCE && dot(p, v) > 0.0) { escaped = true; break; }
 
-    float dt = clamp(r * 0.22, 0.05, 1.4) * STEP_SCALE;
-    if (i == 0) dt *= 0.4 + 0.6 * hash(gl_FragCoord.xy); // elimina o banding
-
-    v += -1.5 * h2 * p / (r * r * r * r * r) * dt;
-    vec3 next = p + v * dt;
+    // Leapfrog: a força é lida no meio do passo. Erra bem menos que somar no início,
+    // e por isso aceita passos maiores sem precisar de ruído para esconder faixas
+    float dt = clamp(r * 0.3, 0.05, 2.4) * STEP_SCALE;
+    vec3 middle = p + v * dt * 0.5;
+    float m2 = dot(middle, middle);
+    v += -1.5 * h2 * middle / (m2 * m2 * sqrt(m2)) * dt;
+    vec3 next = middle + v * dt * 0.5;
 
     // Cada cruzamento do plano soma luz: os múltiplos formam os arcos da sombra
     float d0 = dot(p, uDiskN), d1 = dot(next, uDiskN);
@@ -203,8 +177,40 @@ void main() {
     acc += trans * (weight > 0.0 ? bentScene(p + uHole, normalize(v), weight) : scene);
   }
 
-  gl_FragColor = vec4(acc, 1.0);
+  return acc;
+}
+
+void main() {
+  vec4 view = uProjectionInverse * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+  vec3 ray = normalize(mat3(uCameraWorld) * (view.xyz / view.w));
+  vec3 rayX = dFdx(ray), rayY = dFdy(ray); // de um pixel ao vizinho
+  vec3 origin = uCameraPos - uHole;
+  vec3 scene = texture2D(tDiffuse, vUv).rgb;
+
+  // Só a faixa do anel de luz é mais fina que um pixel: nela são 4 raios em vez de 1
+  float impact = length(cross(origin, ray));
+  if (dot(origin, ray) < 0.0 && impact > RING_IN && impact < RING_OUT) {
+    vec3 sum = trace(origin, normalize(ray + rayX * 0.125 + rayY * 0.375), scene);
+    sum += trace(origin, normalize(ray - rayX * 0.375 + rayY * 0.125), scene);
+    sum += trace(origin, normalize(ray + rayX * 0.375 - rayY * 0.125), scene);
+    sum += trace(origin, normalize(ray - rayX * 0.125 - rayY * 0.375), scene);
+    gl_FragColor = vec4(sum * 0.25, 1.0);
+    return;
+  }
+  gl_FragColor = vec4(trace(origin, ray, scene), 1.0);
 }`;
+
+const NOISE_SIZE = 256;
+
+/** Ruído pronto em textura: bem mais barato que sortear cada ponto no shader */
+const createNoiseTexture = () => {
+  const data = new Uint8Array(NOISE_SIZE * NOISE_SIZE).map(() => Math.random() * 256);
+  const texture = new THREE.DataTexture(data, NOISE_SIZE, NOISE_SIZE, THREE.RedFormat);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.minFilter = texture.magFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+};
 
 /** Base ortonormal do plano do disco, no mundo */
 export const diskBasis = (() => {
@@ -216,18 +222,20 @@ export const diskBasis = (() => {
 })();
 
 export const createBlackHolePass = (lowQuality: boolean) => {
+  const noise = createNoiseTexture();
   const pass = new ShaderPass(
     new THREE.ShaderMaterial({
       vertexShader,
       fragmentShader,
       defines: {
-        STEPS: lowQuality ? 56 : 110,
-        STEP_SCALE: lowQuality ? "1.9" : "1.0",
+        STEPS: lowQuality ? 48 : 80,
+        STEP_SCALE: lowQuality ? "1.5" : "1.0",
+        NOISE_SIZE: NOISE_SIZE.toFixed(1),
         OCTAVES: lowQuality ? 3 : 5,
-        MAX_SECONDARY: MAX_SECONDARY_HOLES,
       },
       uniforms: {
         tDiffuse: { value: null },
+        uNoise: { value: noise },
         uProjectionInverse: { value: new THREE.Matrix4() },
         uCameraWorld: { value: new THREE.Matrix4() },
         uViewProjection: { value: new THREE.Matrix4() },
@@ -238,7 +246,6 @@ export const createBlackHolePass = (lowQuality: boolean) => {
         uDiskN: { value: diskBasis.normal },
         uTime: { value: 0 },
         uGain: { value: 0 },
-        uSecondary: { value: Array.from({ length: MAX_SECONDARY_HOLES }, () => new THREE.Vector4()) },
       },
     }),
   );
@@ -254,6 +261,6 @@ export const createBlackHolePass = (lowQuality: boolean) => {
       pass.uniforms.uViewProjection.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       pass.uniforms.uCameraPos.value.copy(camera.position);
     },
-    dispose: () => pass.dispose(),
+    dispose: () => noise.dispose(), // o passe é descartado junto com os outros
   };
 };

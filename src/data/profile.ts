@@ -7,10 +7,10 @@ export const profile = {
   role: "desenvolvedor fullstack há mais de 2 anos 👨‍💻",
   // TODO(Pedro): trocar o modelo pelas fotos reais (hero em 4:5, sobre em 300x358)
   heroPhoto: "/foto-modelo.svg",
-  aboutPhoto: "/foto-modelo.svg",
+  aboutPhoto: "/foto-modelo-2.svg",
   intro: [
     "Construo **produtos SaaS usados por milhares de usuários**, na web e no mobile.",
-    "Hoje estou no [Grupo Awtech], depois de passar pelo [Grupo Glorium]. Trabalho com [React], [React Native], [TypeScript], [NestJS] e [Laravel], do frontend à infraestrutura com [Docker].",
+    "Hoje estou no [Grupo Awtech], depois de passar pelo [Grupo Glorium]. Trabalho principalmente com [React], [React Native], [TypeScript], [NestJS] e [Laravel], do frontend à infraestrutura com [Docker].",
   ],
   about: [
     "Sou o Pedro Henrique Alves Barbosa, **desenvolvedor fullstack** com mais de 2 anos de experiência em produtos SaaS web e mobile de alto volume.",

@@ -5,7 +5,6 @@ import { BLACK_HOLE } from "./config";
 
 /** Fração do scroll em que a descida termina e a órbita começa */
 export const APPROACH_END = 0.14;
-const ZONE_3_START = 0.48;
 /** Voltas completas até o rodapé */
 export const ORBIT_TURNS = 1;
 
@@ -20,7 +19,7 @@ export interface Rig {
   turn: number;
   /** Multiplica a distância ao buraco negro */
   distance: number;
-  /** Altura extra, para enxergar (e clicar) a malha de cima */
+  /** Altura extra, para ver o disco e as órbitas de cima */
   height: number;
 }
 
@@ -68,6 +67,3 @@ export const cameraPose = ({ approach, turn, distance, height }: Rig) => {
     right: { x: cos, z: -sin },
   };
 };
-
-/** Índice da zona a partir do scroll */
-export const zoneAt = (progress: number) => (progress < APPROACH_END ? 0 : progress < ZONE_3_START ? 1 : 2);

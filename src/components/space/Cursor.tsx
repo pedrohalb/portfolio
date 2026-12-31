@@ -33,7 +33,7 @@ const Cursor = () => {
     >
       <div
         className={`-translate-x-1/2 -translate-y-1/2 rounded-full border-[1.5px] transition-[width,height,border-color] duration-300 ease-[cubic-bezier(.16,1,.3,1)] ${
-          active ? "h-12 w-12 border-[#ff4500]" : "h-5 w-5 border-white"
+          active ? "h-12 w-12 border-[#ff4500]" : "h-5 w-5 border-white [.over-planet_&]:h-12 [.over-planet_&]:w-12 [.over-planet_&]:border-[#ff4500]"
         }`}
       />
     </div>

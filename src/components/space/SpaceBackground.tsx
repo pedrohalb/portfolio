@@ -11,10 +11,6 @@ const SpaceBackground = () => {
   const sceneRef = useRef<SpaceScene | null>(null);
   const [ready, setReady] = useState(false);
   const [reducedMotion] = useState(() => prefersReducedMotion());
-  // Testes de fundo: /?fundo=ascii, /?fundo=planetas e /?fundo=planetas-ascii
-  const [background] = useState(() => new URLSearchParams(window.location.search).get("fundo") ?? "");
-  const ascii = background.includes("ascii");
-  const planets = background.includes("planetas");
   const planetLinksRef = useRef<HTMLDivElement>(null);
   const [touch] = useState(() => window.matchMedia("(pointer: coarse)").matches);
 
@@ -27,7 +23,6 @@ const SpaceBackground = () => {
         sceneRef.current = createSpaceScene({
           canvas: canvasRef.current,
           reducedMotion,
-          ascii,
           planetLinks: planetLinksRef.current,
         });
         setReady(true);
@@ -40,7 +35,7 @@ const SpaceBackground = () => {
       sceneRef.current?.dispose();
       sceneRef.current = null;
     };
-  }, [reducedMotion, ascii]);
+  }, [reducedMotion]);
 
   return (
     <>
@@ -50,9 +45,8 @@ const SpaceBackground = () => {
         aria-hidden="true"
         className="fixed inset-0 -z-[2] h-screen w-screen"
       />
-      {planets && <PlanetLinks ref={planetLinksRef} />}
+      <PlanetLinks ref={planetLinksRef} />
       {ready && !reducedMotion && <SingularityButton onStart={() => sceneRef.current?.startEngulf()} />}
-      {!reducedMotion && <div id="grain" aria-hidden="true" className="space-grain" />}
       {!touch && <Cursor />}
     </>
   );

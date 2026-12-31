@@ -154,25 +154,8 @@
   cursor: pointer !important;
 }
 
-.space-grain {
-  position: fixed;
-  inset: -50px;
-  z-index: 999;
-  pointer-events: none;
-  opacity: 0.03;
-  background: repeating-conic-gradient(#fff 0.00012%, transparent 0.00025%);
-  animation: space-grain 0.4s steps(1) infinite;
-}
-
 .space-zone-in {
   animation: space-zone-in 0.5s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-@keyframes space-grain {
-  0% { transform: translate(0, 0); }
-  25% { transform: translate(-30px, 20px); }
-  50% { transform: translate(25px, -35px); }
-  75% { transform: translate(-15px, -20px); }
 }
 
 @keyframes space-zone-in {

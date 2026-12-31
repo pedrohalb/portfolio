@@ -28,6 +28,7 @@ const PLANETS: PlanetLook[] = [
 ];
 
 const ORBIT_SEGMENTS = 256;
+const ORBIT_HALF_WIDTH = 2; // em pixels, já com a borda que some aos poucos
 // Mais aberto para o hero que o plano do disco: os planetas de trás passam por cima do
 // buraco negro, fora da região em que a luz deforma tudo
 const PLANE = new THREE.Euler(0.24, 0, -0.1);
@@ -69,11 +70,15 @@ float noise(vec3 p) {
     mix(mix(hash(i + o.xxy), hash(i + o.yxy), f.x), mix(hash(i + o.xyy), hash(i + o.yyy), f.x), f.y), f.z);
 }
 
-float fbm(vec3 p) {
+// footprint: quanto de p cabe em um pixel. Detalhe menor que isso viraria chiado, então
+// some aos poucos: de longe o planeta fica liso, de perto ganha textura
+float fbm(vec3 p, float footprint) {
   float sum = 0.0, amp = 0.5;
-  for (int i = 0; i < 5; i++) {
-    sum += amp * noise(p);
+  for (int i = 0; i < 8; i++) {
+    float visible = 1.0 - smoothstep(0.3, 0.9, footprint);
+    sum += amp * (visible > 0.0 ? mix(0.5, noise(p), visible) : 0.5);
     p = p * 2.03 + 11.7;
+    footprint *= 2.03;
     amp *= 0.5;
   }
   return sum;
@@ -86,10 +91,11 @@ void main() {
   float facing = max(dot(normal, toCamera), 0.0);
 
   vec3 p = vLocal + uSeed;
-  float warp = fbm(p * 2.2);
-  float rock = smoothstep(0.3, 0.7, fbm(p * 3.0 + warp * 2.0));
+  float pixel = length(fwidth(vLocal)) * 0.5;
+  float warp = fbm(p * 2.2, pixel * 2.2);
+  float rock = smoothstep(0.3, 0.7, fbm(p * 3.0 + warp * 2.0, pixel * 6.0));
   float bands = 0.5 + 0.5 * sin(vLocal.y * 15.0 + warp * 5.0);
-  float clouds = smoothstep(0.52, 0.72, fbm(vec3(p.x * 2.5, p.y * 6.0, p.z * 2.5) + warp * 1.5 + 40.0));
+  float clouds = smoothstep(0.52, 0.72, fbm(vec3(p.x * 2.5, p.y * 6.0, p.z * 2.5) + warp * 1.5 + 40.0, pixel * 6.0));
   vec3 color = mix(uDark, uLight, mix(rock, bands, uGas));
   color = mix(color, uAccent, clouds * 0.7);
 
@@ -98,7 +104,9 @@ void main() {
   vec3 lit = color * (vec3(1.0, 0.9, 0.78) * day * 1.5 + 0.035);
   lit += uLight * pow(1.0 - facing, 3.0) * (0.06 + 0.7 * day); // atmosfera
 
-  gl_FragColor = vec4(lit, smoothstep(0.0, 0.16, facing));
+  // Borda com um pixel e meio de transição, em qualquer tamanho
+  float rim = length(cross(normal, toCamera));
+  gl_FragColor = vec4(lit, 1.0 - smoothstep(1.0 - 1.5 * fwidth(rim), 1.0, rim));
 }`;
 
 const ringFragment = /* glsl */ `
@@ -110,7 +118,9 @@ void main() {
   float r = length(vLocal.xy);
   float edge = smoothstep(1.45, 1.55, r) * (1.0 - smoothstep(2.25, 2.4, r));
   float gap = 1.0 - 0.85 * smoothstep(0.05, 0.0, abs(r - 2.0));
-  float grooves = 0.55 + 0.25 * sin(r * 46.0) + 0.2 * sin(r * 113.0);
+  float pixel = fwidth(r);
+  float grooves = 0.55 + 0.25 * sin(r * 46.0) * (1.0 - smoothstep(0.02, 0.06, pixel))
+                       + 0.2 * sin(r * 113.0) * (1.0 - smoothstep(0.008, 0.025, pixel));
 
   // Sombra do planeta sobre o anel
   vec3 toHole = normalize(uHole - vWorld);
@@ -121,16 +131,27 @@ void main() {
   gl_FragColor = vec4(uLight * (0.06 + 0.75 * shadow), edge * gap * grooves * 0.8);
 }`;
 
+// Uma fita de poucos pixels, porque linha do WebGL sai sempre serrilhada.
 // A mesma linha é desenhada duas vezes: a metade de trás antes do buraco negro, a da frente depois
 const orbitVertex = /* glsl */ `
 attribute float aAngle;
+attribute float aSide; // -1 e 1: as duas bordas da fita
+attribute vec3 aTangent;
+uniform vec2 uViewport;
 varying float vAngle;
 varying float vDepth;
+varying float vSide;
 void main() {
   vAngle = aAngle;
+  vSide = aSide * HALF_WIDTH;
   vec4 view = modelViewMatrix * vec4(position, 1.0);
   vDepth = -view.z;
   gl_Position = projectionMatrix * view;
+  // Direção da órbita na tela, para alargar a fita de lado
+  vec4 tangent = projectionMatrix * modelViewMatrix * vec4(aTangent, 0.0);
+  vec2 along = (tangent.xy * gl_Position.w - gl_Position.xy * tangent.w) * uViewport;
+  vec2 across = vec2(-along.y, along.x) / max(length(along), 1e-6);
+  gl_Position.xy += across * vSide * 2.0 / uViewport * gl_Position.w;
 }`;
 
 const orbitFragment = /* glsl */ `
@@ -138,10 +159,11 @@ uniform vec3 uLight;
 uniform float uAngle, uHoleDepth, uSide, uFade;
 varying float vAngle;
 varying float vDepth;
+varying float vSide;
 void main() {
   if ((uHoleDepth - vDepth) * uSide < 0.0) discard;
   float behind = fract((uAngle - vAngle) / 6.2831853); // 0 = no planeta
-  gl_FragColor = vec4(uLight, uFade * (0.1 + 0.55 * exp(-behind * 7.0)));
+  gl_FragColor = vec4(uLight, uFade * (0.1 + 0.55 * exp(-behind * 7.0)) * exp(-vSide * vSide * 2.0));
 }`;
 
 const onOrbit = (radius: number, angle: number, out: THREE.Vector3) =>
@@ -150,14 +172,14 @@ const onOrbit = (radius: number, angle: number, out: THREE.Vector3) =>
     .addScaledVector(AXIS_X, Math.cos(angle) * radius)
     .addScaledVector(AXIS_Y, Math.sin(angle) * radius);
 
-const createPlanet = (look: PlanetLook, index: number) => {
+const createPlanet = (look: PlanetLook, index: number, viewport: THREE.Vector2) => {
   const light = new THREE.Color(look.light);
   const position = new THREE.Vector3();
 
   const holder = new THREE.Group();
   holder.rotation.set(0.35, 0, -0.3);
   const surface = new THREE.Mesh(
-    new THREE.SphereGeometry(1, 64, 48),
+    new THREE.SphereGeometry(1, 128, 96),
     new THREE.ShaderMaterial({
       vertexShader: surfaceVertex,
       fragmentShader: surfaceFragment,
@@ -198,22 +220,39 @@ const createPlanet = (look: PlanetLook, index: number) => {
 
   const points: number[] = [];
   const angles: number[] = [];
+  const sides: number[] = [];
+  const tangents: number[] = [];
+  const quads: number[] = [];
   const point = new THREE.Vector3();
+  const tangent = new THREE.Vector3();
   for (let i = 0; i <= ORBIT_SEGMENTS; i++) {
     const angle = (i / ORBIT_SEGMENTS) * Math.PI * 2;
-    points.push(...onOrbit(look.orbit, angle, point).toArray());
-    angles.push(angle);
+    onOrbit(look.orbit, angle, point);
+    tangent.set(0, 0, 0).addScaledVector(AXIS_X, -Math.sin(angle)).addScaledVector(AXIS_Y, Math.cos(angle));
+    for (const side of [-1, 1]) {
+      points.push(...point.toArray());
+      tangents.push(...tangent.toArray());
+      angles.push(angle);
+      sides.push(side);
+    }
+    const k = i * 2;
+    if (i < ORBIT_SEGMENTS) quads.push(k, k + 1, k + 2, k + 2, k + 1, k + 3);
   }
   const orbitGeometry = new THREE.BufferGeometry();
   orbitGeometry.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
   orbitGeometry.setAttribute("aAngle", new THREE.Float32BufferAttribute(angles, 1));
-  const shared = { uLight: { value: light }, uAngle: { value: 0 }, uHoleDepth: { value: 0 }, uFade: { value: 1 } };
+  orbitGeometry.setAttribute("aSide", new THREE.Float32BufferAttribute(sides, 1));
+  orbitGeometry.setAttribute("aTangent", new THREE.Float32BufferAttribute(tangents, 3));
+  orbitGeometry.setIndex(quads);
+  const shared = { uLight: { value: light }, uAngle: { value: 0 }, uHoleDepth: { value: 0 }, uFade: { value: 1 }, uViewport: { value: viewport } };
   const orbitHalf = (side: number) => {
-    const line = new THREE.Line(
+    const line = new THREE.Mesh(
       orbitGeometry,
       new THREE.ShaderMaterial({
         vertexShader: orbitVertex,
         fragmentShader: orbitFragment,
+        defines: { HALF_WIDTH: ORBIT_HALF_WIDTH.toFixed(1) },
+        side: THREE.DoubleSide,
         uniforms: { ...shared, uSide: { value: side } },
         transparent: true,
         depthWrite: false,
@@ -231,7 +270,8 @@ export const createPlanets = () => {
   // curva; o que está na frente é desenhado por cima, depois
   const back = new THREE.Group();
   const front = new THREE.Scene();
-  const planets = PLANETS.map(createPlanet);
+  const viewport = new THREE.Vector2(1, 1);
+  const planets = PLANETS.map((look, index) => createPlanet(look, index, viewport));
   for (const planet of planets) {
     back.add(planet.backLine, planet.holder);
     front.add(planet.frontLine);
@@ -243,7 +283,15 @@ export const createPlanets = () => {
   return {
     back,
     front,
-    list: planets.map(({ look, position }) => ({ id: look.id, radius: look.radius, position, extent: look.ring ? 1.7 : 1.15 })),
+    /** Tamanho da imagem em pixels, para a espessura das órbitas */
+    viewport,
+    list: planets.map(({ look, position, holder }) => ({
+      id: look.id,
+      radius: look.radius,
+      position,
+      extent: look.ring ? 1.7 : 1.15,
+      isBehind: () => holder.parent === back,
+    })),
 
     /** swallowed: 0 = em órbita, 1 = dentro do buraco negro. scale: tamanho de cada planeta, 1 = normal. trails: brilho das linhas de órbita */
     move: (time: number, swallowed: number, trails: number, scale: (index: number) => number) => {

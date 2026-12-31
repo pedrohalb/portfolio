@@ -2,8 +2,8 @@ import { gsap } from "gsap";
 
 // Singularidade: o conteúdo da página voa até o centro da tela e some
 
-const PIECES = "h1, h2, h3, h4, p, li, a, img, button, [data-no-space]";
-const FADING = "main section, #navbar, footer, #grain, #section-rail";
+const PIECES = "h1, h2, h3, h4, p, li, a, img, button, [data-no-space], [data-piece]";
+const FADING = "main section, #navbar, footer, #section-rail";
 
 /** Anima a página sendo engolida e chama `onDone` quando a última peça some */
 export const engulfPage = (onDone: () => void) => {

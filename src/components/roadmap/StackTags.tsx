@@ -12,7 +12,7 @@ const StackTags = () => (
             {group.items.map((name) => (
               <span
                 key={name}
-                data-no-space
+                data-piece
                 className="inline-flex h-[30px] items-center gap-2 rounded-full bg-card px-3 text-sm ring-1 ring-border"
               >
                 {brands[name] && (

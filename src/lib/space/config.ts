@@ -1,11 +1,12 @@
-// Constantes compartilhadas pela cena 3D e pela física
+// Constantes compartilhadas pela cena 3D
 
-export const BLACK_HOLE = { x: 10, y: 1.5, z: 12, mass: 150, captureRadius: 3.2 };
+export interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
 
-/** Poços gravitacionais que a malha aceita (buraco negro + mouse + corpos) */
-export const MAX_WELLS = 30;
-export const MAX_DEBRIS = 320;
-export const MAX_SECONDARY_HOLES = 4;
+export const BLACK_HOLE: Vec3 = { x: 10, y: 1.5, z: 12 };
 
-/** Elementos sobre os quais o ponteiro nunca age no espaço */
-export const NO_SPACE_SELECTOR = "a, button, input, #navbar, [data-no-space]";
+/** Conteúdo que fica com o clique mesmo quando há um planeta atrás dele */
+export const NO_SPACE_SELECTOR = "a, button, input, dialog, #navbar, [data-no-space]";

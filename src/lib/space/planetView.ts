@@ -3,18 +3,20 @@ import { gsap } from "gsap";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { journeyId } from "@/data/experience";
 import { APPROACH_END } from "./cameraPath";
-import type { Vec3 } from "./physics";
+import { NO_SPACE_SELECTOR, type Vec3 } from "./config";
+import { bentPoint } from "./lens";
 import { createBlender, fromOrbital, journeyStop, PLANET_DISTANCE, planetPose, toOrbital, type OrbitalPose } from "./planetPath";
 import { createPlanets } from "./planets";
 
 // Liga os planetas à página: a câmera visita o da empresa que está sendo lida na
-// Jornada, e no hero cada um leva um link com o nome.
+// Jornada, e clicar em qualquer um, em qualquer ponto da página, leva até o item dele.
 
 const FOCUS_OPACITY = 0.8; // com a câmera no planeta, atrás do texto só há céu
 const SIDE_BY_SIDE_WIDTH = 1024;
 const READING_LINE = 230; // px do topo em que o item vira o da vez; os links param pouco acima dela
 const LINK_MIN_SIZE = 44;
-const LINKS_END = APPROACH_END * 0.2; // os nomes somem assim que o scroll começa
+const PARALLAX_DISTANCE = 40; // planeta mais perto que isso reduz o parallax
+const NAMES_END = APPROACH_END * 0.2; // os nomes fixos somem assim que o scroll começa
 
 const clamp = (x: number, min: number, max: number) => Math.min(Math.max(x, min), max);
 
@@ -53,24 +55,67 @@ export const createPlanetView = (links: HTMLElement, reducedMotion: boolean) => 
     return 1 + ((near * focusRadius) / (radius * extent) - 1) * focus();
   };
 
-  const placeLink = (anchor: HTMLElement, position: THREE.Vector3, radius: number, camera: THREE.PerspectiveCamera, visible: boolean) => {
+  /** Onde cada planeta está na tela, em pixels. Refeito a cada quadro */
+  const discs = planets.list.map(() => ({ x: 0, y: 0, radius: 0, distance: 0, behind: false }));
+  let camera: THREE.PerspectiveCamera | null = null;
+  let hovered = -1;
+
+  const measure = () => {
     const { innerWidth: width, innerHeight: height } = window;
-    const distance = camera.position.distanceTo(position);
-    const point = position.clone().project(camera);
-    const x = ((point.x + 1) / 2) * width;
-    const y = ((1 - point.y) / 2) * height;
-    const size = Math.max((radius * height) / (distance * Math.tan((camera.fov * Math.PI) / 360)), LINK_MIN_SIZE);
-    // O texto do hero ocupa a metade esquerda
-    const shown = visible && point.z < 1 && x > width * 0.54 && x < width - 60 && y > 90 && y < height - 70;
-    anchor.style.width = anchor.style.height = `${size}px`;
-    anchor.style.transform = `translate(${x - size / 2}px, ${y - size / 2}px)`;
+    planets.list.forEach(({ position, radius, extent, isBehind }, i) => {
+      const distance = camera.position.distanceTo(position);
+      const point = position.clone().project(camera);
+      const size = (radius * extent * scale(i) * height) / (2 * distance * Math.tan((camera.fov * Math.PI) / 360));
+      Object.assign(discs[i], {
+        x: ((point.x + 1) / 2) * width,
+        y: ((1 - point.y) / 2) * height,
+        radius: point.z < 1 && size > 2 ? Math.max(size, LINK_MIN_SIZE / 2) : 0,
+        distance,
+        behind: isBehind(),
+      });
+    });
+  };
+
+  /** Índice do planeta desenhado nesse ponto da tela, ou -1. O mais próximo ganha */
+  const planetAt = (x: number, y: number) => {
+    if (!camera || engulf.active) return -1;
+    const { innerWidth: width, innerHeight: height } = window;
+    // Atrás do buraco negro a imagem do planeta sai do lugar, e o ponteiro acompanha
+    const bent = bentPoint(new THREE.Vector2((x / width) * 2 - 1, 1 - (y / height) * 2), camera);
+    let found = -1;
+    discs.forEach((disc, i) => {
+      if (disc.behind && !bent) return;
+      const px = disc.behind ? ((bent.x + 1) / 2) * width : x;
+      const py = disc.behind ? ((1 - bent.y) / 2) * height : y;
+      if (Math.hypot(px - disc.x, py - disc.y) > disc.radius) return;
+      if (found < 0 || disc.distance < discs[found].distance) found = i;
+    });
+    return found;
+  };
+
+  /** O conteúdo que tem clique próprio, ou que tapa o planeta, ganha dele */
+  const isCovered = (target: Element | null) => !!target?.closest(NO_SPACE_SELECTOR);
+
+  const placeName = (anchor: HTMLElement, disc: (typeof discs)[number], named: boolean, hovered: boolean, pointer: { x: number; y: number }) => {
+    const { innerWidth: width, innerHeight: height } = window;
+    // Fixo só onde não cai sobre o texto do hero, que ocupa a metade esquerda
+    const fixed = named && disc.radius > 0 && disc.x > width * 0.54 && disc.x < width - 60 && disc.y > 90 && disc.y < height - 70;
+    const shown = fixed || hovered;
     anchor.style.opacity = shown ? "1" : "0";
     anchor.style.visibility = shown ? "visible" : "hidden";
+    if (!shown) return;
+    // Fora do hero o planeta pode ser enorme ou estar deformado: o nome segue o ponteiro
+    const center = fixed ? disc : pointer;
+    const size = fixed ? disc.radius * 2 : LINK_MIN_SIZE;
+    anchor.style.width = anchor.style.height = `${size}px`;
+    anchor.style.transform = `translate(${center.x - size / 2}px, ${center.y - size / 2}px)`;
+    anchor.dataset.state = fixed ? "fixed" : "floating";
   };
 
   return {
     back: planets.back,
     front: planets.front,
+    viewport: planets.viewport,
 
     /** Desenha por cima do buraco negro o que está na frente dele */
     createFrontPass: (camera: THREE.Camera) => {
@@ -105,10 +150,33 @@ export const createPlanetView = (links: HTMLElement, reducedMotion: boolean) => 
       Object.assign(look, target);
     },
 
-    afterCamera: (camera: THREE.PerspectiveCamera, progress: number) => {
+    /** pointer: onde o mouse está, em pixels, ou null no toque */
+    afterCamera: (current: THREE.PerspectiveCamera, progress: number, pointer: { x: number; y: number } | null) => {
+      camera = current;
       planets.sortByDepth(camera);
-      const visible = !engulf.active && progress < LINKS_END && window.innerWidth >= SIDE_BY_SIDE_WIDTH;
-      planets.list.forEach(({ position, radius }, i) => placeLink(anchors[i], position, radius, camera, visible));
+      measure();
+      hovered = pointer ? planetAt(pointer.x, pointer.y) : -1;
+      if (hovered >= 0 && isCovered(document.elementFromPoint(pointer.x, pointer.y))) hovered = -1;
+      document.documentElement.classList.toggle("over-planet", hovered >= 0);
+
+      const named = !engulf.active && progress < NAMES_END && window.innerWidth >= SIDE_BY_SIDE_WIDTH;
+      anchors.forEach((anchor, i) => placeName(anchor, discs[i], named, hovered === i, pointer));
+    },
+
+    /** O planeta sob o mouse segura a câmera, senão o parallax o tiraria de baixo do ponteiro */
+    isHovered: () => hovered >= 0,
+
+    /** De 0 a 1: quanto do parallax usar. Um planeta perto da câmera andaria demais na tela */
+    parallax: () => {
+      const distances = discs.filter((disc) => disc.radius > 0).map((disc) => disc.distance);
+      return clamp((Math.min(PARALLAX_DISTANCE, ...distances) / PARALLAX_DISTANCE) ** 2, 0, 1);
+    },
+
+    /** Clique em qualquer ponto da página: se houver um planeta ali, vai até o item dele */
+    click: (event: MouseEvent) => {
+      if (isCovered(event.target as Element) || !window.getSelection()?.isCollapsed) return;
+      const index = planetAt(event.clientX, event.clientY);
+      if (index >= 0) anchors[index].click();
     },
 
     /** Clareia a cena quando a câmera está em um planeta. No celular ele fica atrás do texto */
@@ -123,6 +191,9 @@ export const createPlanetView = (links: HTMLElement, reducedMotion: boolean) => 
       gsap.to(engulf, { swallowed: 1, duration: 4.5, delay: 0.8, ease: "power2.in" });
     },
 
-    dispose: () => gsap.killTweensOf(engulf),
+    dispose: () => {
+      gsap.killTweensOf(engulf);
+      document.documentElement.classList.remove("over-planet");
+    },
   };
 };

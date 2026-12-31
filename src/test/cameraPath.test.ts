@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { BLACK_HOLE } from "@/lib/space/config";
-import { APPROACH_END, cameraPose, frontRig, rigAt, zoneAt } from "@/lib/space/cameraPath";
+import { APPROACH_END, cameraPose, frontRig, rigAt } from "@/lib/space/cameraPath";
 
 const at = (progress: number) => cameraPose(rigAt(progress)).position;
 
@@ -26,9 +26,5 @@ describe("caminho da câmera", () => {
   it("a singularidade volta para a frente pelo lado mais curto", () => {
     expect(frontRig(rigAt(0.95)).turn).toBeCloseTo(Math.PI * 2);
     expect(frontRig(rigAt(0.3)).turn).toBe(0);
-  });
-
-  it("troca de zona em 14% e 48% do scroll", () => {
-    expect([0, 0.13, 0.15, 0.47, 0.49, 1].map(zoneAt)).toEqual([0, 0, 1, 1, 2, 2]);
   });
 });

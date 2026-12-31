@@ -9,7 +9,7 @@ export const stack = [
   },
   {
     category: "Frontend",
-    items: ["React", "React Native", "Expo", "Vue.js", "Vue CLI", "Vite", "Tailwind CSS", "shadcn/ui", "HTML", "CSS", "Bootstrap"],
+    items: ["React", "React Native", "Expo", "Vue.js", "Vue CLI", "Vite", "Tailwind CSS", "HTML", "CSS", "Bootstrap"],
   },
   { category: "Banco", items: ["SQL", "PostgreSQL", "MySQL", "MariaDB", "MongoDB", "Cassandra", "Redis"] },
   {

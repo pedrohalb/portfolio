@@ -22,7 +22,7 @@ Este é o meu portfólio pessoal, uma aplicação web moderna e responsiva desen
 - 🎯 **Trajetória Profissional**: Detalhes sobre minha jornada e evolução na área.
 - 🖼️ **Showcase de Projetos**: Galeria interativa dos principais projetos com links diretos.
 - 💡 **Tecnologias & Skills**: Seção dedicada às ferramentas e linguagens que domino.
-- 📱 **Interface Premium**: Design responsivo com um buraco negro 3D interativo ao fundo, que gira conforme o scroll.
+- 📱 **Interface Premium**: Design responsivo com um buraco negro 3D ao fundo, que gira conforme o scroll, e um planeta clicável para cada experiência.
 - 📢 **Contato**: Links integrados para redes sociais e e-mail.
 
 ---
@@ -36,7 +36,7 @@ Este é o meu portfólio pessoal, uma aplicação web moderna e responsiva desen
 | **React**          | Framework principal para construção da interface                |
 | **Vite**           | Ferramenta de build e servidor de desenvolvimento ultra-rápido  |
 | **Tailwind CSS**   | Estilização moderna baseada em utilitários                      |
-| **Three.js**       | Cena 3D do fundo: buraco negro, malha e corpos com gravidade    |
+| **Three.js**       | Cena 3D do fundo: buraco negro e um planeta por experiência     |
 | **GSAP**           | Câmera conduzida pelo scroll e animação da singularidade        |
 | **Lucide React**   | Pack de ícones consistente e leve                               |
 | **Shadcn UI**      | Componentes de interface acessíveis e altamente customizáveis   |
