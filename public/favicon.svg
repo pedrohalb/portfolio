@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- p e h ligados: a volta aberta do p encosta na haste do h -->
+  <defs>
+    <linearGradient id="brilho" gradientUnits="userSpaceOnUse" x1="12" y1="56" x2="52" y2="8">
+      <stop offset="0" stop-color="#fff3df"/>
+      <stop offset=".5" stop-color="#ffb162"/>
+      <stop offset="1" stop-color="#ff6a1a"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="#07090d"/>
+  <g fill="none" stroke="url(#brilho)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M11.5 55V25.5a11.25 11.25 0 0 1 22.5 0a11.25 11.25 0 0 1-11.25 11.25"/>
+    <path d="M34 9V46M34 33.5a9.5 9.5 0 0 1 19 0V46"/>
+  </g>
+</svg>
