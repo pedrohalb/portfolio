@@ -5,9 +5,8 @@ import { Github, Linkedin } from "lucide-react";
 export const profile = {
   name: "Pedro Henrique",
   role: "desenvolvedor fullstack há mais de 2 anos 👨‍💻",
-  // TODO(Pedro): trocar o modelo pelas fotos reais (hero em 4:5, sobre em 300x358)
-  heroPhoto: "/foto-modelo.svg",
-  aboutPhoto: "/foto-modelo-2.svg",
+  heroPhoto: "/foto-hero.jpg",
+  aboutPhoto: "/foto-sobre.jpg",
   intro: [
     "Construo **produtos SaaS usados por milhares de usuários**, na web e no mobile.",
     "Hoje estou no [Grupo Awtech], depois de passar pelo [Grupo Glorium]. Trabalho principalmente com [React], [React Native], [TypeScript], [NestJS] e [Laravel], do frontend à infraestrutura com [Docker].",
